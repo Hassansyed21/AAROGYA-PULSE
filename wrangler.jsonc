@@ -15,7 +15,7 @@
     {
       "binding": "DB",
       "database_name": "aarogya-pulse-db",
-      "database_id": "REPLACE_WITH_D1_DATABASE_ID",
+      "database_id": "2b7467a2-7d94-4b0d-ae4e-5479bcb2f7bc",
       "migrations_dir": "migrations"
     }
   ],
