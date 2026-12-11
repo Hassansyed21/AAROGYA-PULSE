@@ -5,7 +5,7 @@
 - A Cloudflare account
 - Wrangler authenticated with `npx wrangler login`
 
-## 1. Install and test locally
+## 1. Install and check
 ```bash
 npm install
 npm run typecheck
@@ -23,17 +23,23 @@ Copy the returned database ID into `wrangler.jsonc`, replacing `REPLACE_WITH_D1_
 npm run db:migrate:local
 npm run db:migrate:remote
 ``
-The second migration seeds clearly synthetic demo records. Do not seed real patient data.
+The migrations seed clearly synthetic demonstration records. Do not seed real patient data.
 
 ## 4. Run locally
+Open two terminals.
+
+Terminal A — Cloudflare Worker and local D1:
+```bash
+npm run db:migrate:local
+npm run dev:worker
+``
+
+Terminal B — Vite UI with API proxy:
 ```bash
 npm run dev
 ``
-Vite serves the UI. For an end-to-end Worker + D1 preview, use Wrangler's local development after building:
-```bash
-npm run build
-npx wrangler dev
-``
+
+Open http://localhost:5173. Vite proxies `/api` requests to the Worker on port 8787.
 
 ## 5. Deploy
 ```bash
@@ -47,7 +53,10 @@ In Cloudflare Dashboard, open Workers & Pages → aarogya-pulse → Settings →
 - Implement authentication and role-based authorisation for every API route.
 - Add tenant isolation and clinic-level data boundaries.
 - Add consent capture, retention/deletion workflows and auditable access.
-- Configure private R2 bucket access and signed, short-lived upload/download URLs before storing reports.
+- Configure private object storage and signed, short-lived upload/download URLs before storing reports.
 - Add rate limiting, abuse protection, backups and monitoring.
 - Complete privacy, legal, security and clinical validation review.
 - Do not expose this prototype publicly with real health data.
+
+## Current MVP exclusions
+Report OCR, connected LLM explanations, voice input, real ABDM integration and production authentication are not implemented in this first build. They must be added and validated before being represented as product capabilities.
