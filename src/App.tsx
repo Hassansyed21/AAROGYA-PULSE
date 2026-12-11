@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState, type FormEvent, type ReactNode } from "react";
+import AdvancedTools from "./AdvancedTools";
 import { Activity, AlertCircle, ArrowUpRight, Bell, CalendarDays, Check, ChevronRight, ClipboardList, HeartPulse, Languages, Plus, Search, ShieldCheck, Users, X } from "lucide-react";
 
 type Flag = {code:string;severity:"review"|"urgent";title:string;explanation:string};
@@ -100,6 +101,7 @@ export default function App() {
           <Stat icon={<ClipboardList/>} label="Open follow-ups" value={summary.openTasks} note="Tasks awaiting action" tone="blue"/>
           <Stat icon={<CalendarDays/>} label="Overdue follow-ups" value={summary.overdue} note="Past their due date" tone="rose"/>
         </section>
+        <AdvancedTools />
         <section className="content-grid">
           <div className="panel priority-panel"><div className="panel-heading"><div><div className="eyebrow">ACTION QUEUE</div><h2>Patients to review</h2><p>Prioritised by clinical flags and open follow-ups.</p></div><span className="count-pill">{priorityPatients.length} patients</span></div>
             {loading?<div className="empty-state">Loading patient worklist…</div>:priorityPatients.length===0?<div className="empty-state">No patients currently require review.</div>:<div className="priority-list">{priorityPatients.slice(0,6).map(p=><button className="priority-row" key={p.id} onClick={()=>void openPatient(p)}><div className="avatar patient-avatar">{initials(p.full_name)}</div><div className="patient-main"><b>{p.full_name}</b><small>{p.patient_code} · {p.age} yrs · {p.village_or_area??"Location not recorded"}</small><div className="flag-line">{p.flags.slice(0,2).map(f=><span key={f.code} className={"flag "+f.severity}>{f.title}</span>)}{p.openTasks>0&&<span className="flag task-flag">{p.openTasks} open task{p.openTasks>1?"s":""}</span>}</div></div><ChevronRight size={17} className="row-chevron"/></button>)}</div>}
