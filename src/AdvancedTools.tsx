@@ -41,7 +41,7 @@ export default function AdvancedTools(){
       const pdfjs=await import("pdfjs-dist");
       pdfjs.GlobalWorkerOptions.workerSrc=new URL("pdfjs-dist/build/pdf.worker.min.mjs",import.meta.url).toString();
       const pdf=await pdfjs.getDocument({data:await file.arrayBuffer()}).promise;const images:string[]=[];
-      for(let pageNo=1;pageNo<=Math.min(pdf.numPages,3);pageNo++){const page=await pdf.getPage(pageNo);const view=page.getViewport({scale:1.5});const canvas=document.createElement("canvas");canvas.width=view.width;canvas.height=view.height;await page.render({canvas,canvasContext:canvas.getContext("2d")!,viewport:view}).promise;images.push(canvas.toDataURL("image/jpeg",0.86));}
+      for(let pageNo=1;pageNo<=Math.min(pdf.numPages,3);pageNo++){const page=await pdf.getPage(pageNo);const view=page.getViewport({scale:1.5});const canvas=document.createElement("canvas");canvas.width=view.width;canvas.height=view.height;await page.render({canvasContext:canvas.getContext("2d")!,viewport:view}).promise;images.push(canvas.toDataURL("image/jpeg",0.86));}
       return images;
     }
     const bitmap=await createImageBitmap(file);const scale=Math.min(1,1800/Math.max(bitmap.width,bitmap.height));const canvas=document.createElement("canvas");canvas.width=Math.round(bitmap.width*scale);canvas.height=Math.round(bitmap.height*scale);canvas.getContext("2d")!.drawImage(bitmap,0,0,canvas.width,canvas.height);bitmap.close();return [canvas.toDataURL("image/jpeg",0.86)];
