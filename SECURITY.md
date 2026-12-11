@@ -1,18 +1,28 @@
 # Security policy
 
-## Current status
-AAROGYA PULSE is an early-stage hackathon prototype. It is not approved for production clinical use and must only be demonstrated with synthetic records.
+## Current security posture
+AAROGYA PULSE is an early-stage hackathon MVP. It must use synthetic records until a qualified security/privacy review and clinical validation are complete.
 
-## Do not submit
-- Real patient names, phone numbers or identifiers
-- Medical records, laboratory reports or other health information
-- API keys, passwords, access tokens or Cloudflare credentials
+## Implemented controls
+- Cloudflare Access JWT signature, issuer, audience and expiry validation at the Worker.
+- Role checks for patient registration, clinical observations and follow-up writes.
+- Clinic ID scoping on patient, observation and task API queries.
+- No public API access when Access is unconfigured; local demo bypass is opt-in through ignored `.dev.vars`.
+- OCR file/page content is processed in memory and not stored by this application.
+- AI responses are general health education, not diagnosis or prescribing.
+- Audit events record actor email and high-level actions.
 
-## Known security gaps
-The current API does not yet implement application authentication, role-based authorisation, clinic/tenant isolation, consent management, production audit review, rate limiting or private report upload/download. Do not expose real patient data to this deployment.
+## Remaining controls before real patient data
+- Independent threat model and penetration test.
+- Rate limiting and abuse controls at Cloudflare edge.
+- Backup/restore drills, monitoring, alerting and incident response.
+- Formal consent, privacy notice, retention/deletion and data-subject request workflows.
+- Review of Cloudflare AI data-processing terms, retention, region and vendor risks.
+- Formal clinical validation and medical/pharmacy governance.
+- ABDM sandbox implementation and certification, if ABDM exchange is required.
 
-## Before any real-world pilot
-Complete a threat model, independent security review, access-control testing, privacy and legal review, data retention/deletion workflows, incident response plan, backup/restore testing and clinical validation. Confirm applicable Indian data-protection and health-sector requirements with qualified counsel and the deployment organisation.
+## Never submit to public issues
+Patient names, ABHA numbers, phone numbers, medical records, access tokens, API keys, passwords or other confidential information.
 
 ## Reporting
-Do not publish sensitive vulnerability details or patient information in public issues. Contact the repository owner privately through GitHub.
+Report suspected vulnerabilities privately to the repository owner. Do not publish exploit details or patient data.
