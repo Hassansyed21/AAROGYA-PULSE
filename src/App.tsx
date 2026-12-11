@@ -26,6 +26,7 @@ export default function App() {
   const [notice,setNotice] = useState("");
   const [form,setForm] = useState({full_name:"",age:"",sex:"Female",phone:"",preferred_language:"Kannada",village_or_area:""});
   const [taskForm,setTaskForm] = useState({patient_id:"",title:"Clinical follow-up",due_date:new Date(Date.now()+7*86400000).toISOString().slice(0,10),priority:"routine",notes:""});
+  const [obsForm,setObsForm] = useState({kind:"systolic_bp",value:"",observed_at:new Date().toISOString().slice(0,10)});
 
   const refresh = useCallback(async () => {
     setLoading(true); setError("");
