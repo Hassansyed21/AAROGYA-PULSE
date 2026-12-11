@@ -1,176 +1,58 @@
 export interface Env {
-  DB: D1Database;
-  ASSETS: Fetcher;
+ DB:D1Database; ASSETS:Fetcher; AI:Ai; ACCESS_TEAM_DOMAIN?:string; ACCESS_AUD?:string; DEMO_MODE?:string;
+ ABDM_MODE?:string; ABDM_BASE_URL?:string; ABDM_CLIENT_ID?:string; ABDM_FACILITY_ID?:string;
 }
-
-type Patient = {
-  id: string; patient_code: string; full_name: string; age: number; sex: string;
-  phone: string | null; preferred_language: string; village_or_area: string | null;
-  created_at: string;
-};
-
-type Observation = {
-  id: string; patient_id: string; kind: string; value: number; unit: string;
-  observed_at: string; source: string; verified: number;
-};
-
-type Task = {
-  id: string; patient_id: string; title: string; due_date: string; status: string;
-  priority: string; notes: string | null; completed_at: string | null;
-};
-
-const json = (data: unknown, status = 200) => new Response(JSON.stringify(data), {
-  status, headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" }
-});
-const id = (prefix: string) => prefix + "-" + crypto.randomUUID();
-const today = () => new Date().toISOString().slice(0, 10);
-
-async function audit(db: D1Database, action: string, type: string, resourceId?: string) {
-  await db.prepare("INSERT INTO audit_events (id, actor, action, resource_type, resource_id) VALUES (?, 'demo', ?, ?, ?)")
-    .bind(id("evt"), action, type, resourceId ?? null).run();
+type Principal={email:string;role:"clinic_admin"|"clinician"|"receptionist"|"viewer";clinicId:string;demo:boolean};
+type Patient={id:string;patient_code:string;full_name:string;age:number;sex:string;phone:string|null;preferred_language:string;village_or_area:string|null;created_at:string;clinic_id:string};
+type Observation={id:string;patient_id:string;kind:string;value:number;unit:string;observed_at:string;source:string;verified:number};
+type Task={id:string;patient_id:string;title:string;due_date:string;status:string;priority:string;notes:string|null;completed_at:string|null};
+type Claims={aud:string[]|string;exp:number;iss:string;email?:string};
+const json=(data:unknown,status=200)=>new Response(JSON.stringify(data),{status,headers:{"content-type":"application/json; charset=utf-8","cache-control":"no-store"}});
+const id=(p:string)=>p+"-"+crypto.randomUUID(),today=()=>new Date().toISOString().slice(0,10);
+const keyCache=new Map<string,CryptoKey>();
+const decode=(s:string)=>Uint8Array.from(atob(s.replace(/-/g,"+").replace(/_/g,"/")+"=".repeat((4-s.length%4)%4)),c=>c.charCodeAt(0));
+const decodeJson=<T,>(s:string):T=>JSON.parse(new TextDecoder().decode(decode(s)));
+async function verifyAccessJwt(token:string,team:string,audience:string):Promise<Claims>{
+ const parts=token.split(".");if(parts.length!==3)throw Error("Invalid JWT");
+ const h=decodeJson<{alg:string;kid:string}>(parts[0]);if(h.alg!=="RS256"||!h.kid)throw Error("Unsupported JWT");
+ const issuer=team.replace(/\/$/,""),cache=issuer+":"+h.kid;let key=keyCache.get(cache);
+ if(!key){const r=await fetch(issuer+"/cdn-cgi/access/certs");if(!r.ok)throw Error("Access JWKS unavailable");const jwks=await r.json() as {keys:Array<JsonWebKey&{kid?:string}>};const jwk=jwks.keys.find(k=>k.kid===h.kid);if(!jwk)throw Error("Signing key not found");key=await crypto.subtle.importKey("jwk",jwk,{name:"RSASSA-PKCS1-v1_5",hash:"SHA-256"},false,["verify"]);keyCache.set(cache,key);}
+ const ok=await crypto.subtle.verify("RSASSA-PKCS1-v1_5",key,decode(parts[2]),new TextEncoder().encode(parts[0]+"."+parts[1]));if(!ok)throw Error("JWT signature invalid");
+ const c=decodeJson<Claims>(parts[1]),aud=Array.isArray(c.aud)?c.aud:[c.aud];if(c.iss!==issuer||!aud.includes(audience)||c.exp<=Date.now()/1000||!c.email)throw Error("JWT claims invalid");return c;
 }
-
-function clinicalFlags(observations: Observation[]) {
-  const latest = new Map<string, Observation>();
-  for (const item of observations.sort((a,b) => b.observed_at.localeCompare(a.observed_at))) {
-    if (!latest.has(item.kind)) latest.set(item.kind, item);
-  }
-  const flags: Array<{code:string; severity:"review"|"urgent"; title:string; explanation:string}> = [];
-  const sys = latest.get("systolic_bp")?.value;
-  const dia = latest.get("diastolic_bp")?.value;
-  const glucose = latest.get("fasting_glucose")?.value;
-  if ((sys !== undefined && sys >= 180) || (dia !== undefined && dia >= 120)) {
-    flags.push({code:"bp_very_high",severity:"urgent",title:"Very high blood-pressure reading",explanation:"A recorded systolic value of at least 180 mmHg or diastolic value of at least 120 mmHg requires prompt clinical assessment and repeat measurement. Assess symptoms and follow local emergency protocols."});
-  } else if ((sys !== undefined && sys >= 140) || (dia !== undefined && dia >= 90)) {
-    flags.push({code:"bp_elevated",severity:"review",title:"Blood-pressure reading above review threshold",explanation:"The latest recorded reading is at or above 140 systolic or 90 diastolic. Confirm technique, repeat as appropriate and review in clinical context; one reading does not diagnose hypertension."});
-  }
-  if (glucose !== undefined && glucose >= 126) {
-    flags.push({code:"glucose_review",severity:"review",title:"Fasting glucose above review threshold",explanation:"The recorded fasting glucose is at or above 126 mg/dL. Verify fasting status, laboratory source and clinical context; confirmatory assessment is a clinician's responsibility."});
-  }
-  return flags;
+async function auth(req:Request,env:Env,db:D1Database):Promise<Principal|null>{
+ if(env.DEMO_MODE==="true")return{email:"demo@aarogyapulse.local",role:"clinic_admin",clinicId:"demo-clinic",demo:true};
+ if(!env.ACCESS_TEAM_DOMAIN||!env.ACCESS_AUD)return null;
+ const token=req.headers.get("Cf-Access-Jwt-Assertion");if(!token)return null;
+ try{const c=await verifyAccessJwt(token,env.ACCESS_TEAM_DOMAIN,env.ACCESS_AUD),email=c.email!.toLowerCase();const m=await db.prepare("SELECT role,clinic_id FROM clinic_memberships WHERE lower(email)=? AND active=1 LIMIT 1").bind(email).first<{role:Principal["role"];clinic_id:string}>();return m?{email,role:m.role,clinicId:m.clinic_id,demo:false}:null;}catch(e){console.warn("Access rejected",e);return null;}
 }
-
-async function api(request: Request, env: Env): Promise<Response> {
-  const url = new URL(request.url);
-  const path = url.pathname.replace(/\/$/, "") || "/";
-  const db = env.DB;
-  try {
-    if (request.method === "GET" && path === "/api/health") return json({ok:true,service:"aarogya-pulse-api",date:today()});
-
-    if (request.method === "GET" && path === "/api/summary") {
-      const [patients, openTasks, overdue, flagsRows] = await Promise.all([
-        db.prepare("SELECT COUNT(*) AS count FROM patients").first<{count:number}>(),
-        db.prepare("SELECT COUNT(*) AS count FROM follow_up_tasks WHERE status='open'").first<{count:number}>(),
-        db.prepare("SELECT COUNT(*) AS count FROM follow_up_tasks WHERE status='open' AND due_date < ?").bind(today()).first<{count:number}>(),
-        db.prepare("SELECT p.id,p.full_name,p.patient_code,o.kind,o.value,o.unit,o.observed_at FROM patients p JOIN observations o ON o.patient_id=p.id WHERE o.observed_at=(SELECT MAX(o2.observed_at) FROM observations o2 WHERE o2.patient_id=p.id AND o2.kind=o.kind)").all()
-      ]);
-      const grouped = new Map<string, Observation[]>();
-      for (const row of flagsRows.results as any[]) {
-        const arr = grouped.get(row.id) ?? [];
-        arr.push({id:"",patient_id:row.id,kind:row.kind,value:row.value,unit:row.unit,observed_at:row.observed_at,source:"",verified:1});
-        grouped.set(row.id,arr);
-      }
-      let reviewCount = 0;
-      for (const items of grouped.values()) if (clinicalFlags(items).length) reviewCount++;
-      return json({patients:patients?.count ?? 0,openTasks:openTasks?.count ?? 0,overdue:overdue?.count ?? 0,reviewCount});
-    }
-
-    if (request.method === "GET" && path === "/api/patients") {
-      const q = (url.searchParams.get("q") ?? "").trim();
-      const rows = q
-        ? await db.prepare("SELECT * FROM patients WHERE full_name LIKE ? OR patient_code LIKE ? OR phone LIKE ? ORDER BY full_name LIMIT 100").bind("%"+q+"%","%"+q+"%","%"+q+"%").all<Patient>()
-        : await db.prepare("SELECT * FROM patients ORDER BY full_name LIMIT 100").all<Patient>();
-      const result = [];
-      for (const p of rows.results) {
-        const obs = await db.prepare("SELECT * FROM observations WHERE patient_id=? ORDER BY observed_at DESC").bind(p.id).all<Observation>();
-        const tasks = await db.prepare("SELECT * FROM follow_up_tasks WHERE patient_id=? AND status='open' ORDER BY due_date").bind(p.id).all<Task>();
-        result.push({...p, flags:clinicalFlags(obs.results), openTasks:tasks.results.length, latestObservation:obs.results[0] ?? null});
-      }
-      return json(result);
-    }
-
-    if (request.method === "POST" && path === "/api/patients") {
-      const body = await request.json() as Partial<Patient>;
-      const name = body.full_name?.trim();
-      const age = body.age;
-      const sex = body.sex;
-      if (!name || typeof age !== "number" || !Number.isInteger(age) || age < 0 || age > 120 || !sex) return json({error:"Valid name, age and sex are required."},400);
-      const patientId = id("pat");
-      const code = "AP-" + crypto.randomUUID().slice(0,8).toUpperCase();
-      await db.prepare("INSERT INTO patients (id,patient_code,full_name,age,sex,phone,preferred_language,village_or_area) VALUES (?,?,?,?,?,?,?,?)")
-        .bind(patientId,code,name,age,sex,body.phone ?? null,body.preferred_language ?? "English",body.village_or_area ?? null).run();
-      await audit(db,"patient.created","patient",patientId);
-      return json({id:patientId,patient_code:code},201);
-    }
-
-    const patientMatch = path.match(/^\/api\/patients\/([^/]+)$/);
-    if (request.method === "GET" && patientMatch) {
-      const patientId = patientMatch[1];
-      const patient = await db.prepare("SELECT * FROM patients WHERE id=?").bind(patientId).first<Patient>();
-      if (!patient) return json({error:"Patient not found."},404);
-      const [observations,tasks] = await Promise.all([
-        db.prepare("SELECT * FROM observations WHERE patient_id=? ORDER BY observed_at DESC").bind(patientId).all<Observation>(),
-        db.prepare("SELECT * FROM follow_up_tasks WHERE patient_id=? ORDER BY due_date").bind(patientId).all<Task>()
-      ]);
-      return json({...patient,observations:observations.results,tasks:tasks.results,flags:clinicalFlags(observations.results)});
-    }
-
-    const observationsMatch = path.match(/^\/api\/patients\/([^/]+)\/observations$/);
-    if (request.method === "POST" && observationsMatch) {
-      const patientId = observationsMatch[1];
-      const body = await request.json() as Partial<Observation>;
-      const allowed = ["systolic_bp","diastolic_bp","fasting_glucose","hba1c","bmi"];
-      const kind = body.kind;
-      const value = body.value;
-      const unit = body.unit;
-      const observedAt = body.observed_at;
-      if (!kind || !allowed.includes(kind) || typeof value !== "number" || !Number.isFinite(value) || !unit || !observedAt) return json({error:"Valid observation kind, numeric value, unit and date are required."},400);
-      const exists = await db.prepare("SELECT id FROM patients WHERE id=?").bind(patientId).first();
-      if (!exists) return json({error:"Patient not found."},404);
-      const observationId = id("obs");
-      await db.prepare("INSERT INTO observations (id,patient_id,kind,value,unit,observed_at,source,verified) VALUES (?,?,?,?,?,?,?,0)")
-        .bind(observationId,patientId,kind,value,unit,observedAt,body.source ?? "manual").run();
-      await audit(db,"observation.created","observation",observationId);
-      return json({id:observationId,verified:false},201);
-    }
-
-    if (request.method === "GET" && path === "/api/tasks") {
-      const rows = await db.prepare("SELECT t.*,p.full_name,p.patient_code FROM follow_up_tasks t JOIN patients p ON p.id=t.patient_id ORDER BY CASE t.priority WHEN 'urgent' THEN 0 WHEN 'review' THEN 1 ELSE 2 END,t.due_date").all();
-      return json(rows.results);
-    }
-
-    if (request.method === "POST" && path === "/api/tasks") {
-      const body = await request.json() as Partial<Task>;
-      const patientId = body.patient_id;
-      const title = body.title?.trim();
-      const dueDate = body.due_date;
-      if (!patientId || !title || !dueDate) return json({error:"Patient, task title and due date are required."},400);
-      const taskId = id("task");
-      await db.prepare("INSERT INTO follow_up_tasks (id,patient_id,title,due_date,priority,notes) VALUES (?,?,?,?,?,?)")
-        .bind(taskId,patientId,title,dueDate,body.priority ?? "routine",body.notes ?? null).run();
-      await audit(db,"task.created","follow_up_task",taskId);
-      return json({id:taskId,status:"open"},201);
-    }
-
-    const taskMatch = path.match(/^\/api\/tasks\/([^/]+)\/complete$/);
-    if (request.method === "POST" && taskMatch) {
-      const result = await db.prepare("UPDATE follow_up_tasks SET status='completed',completed_at=datetime('now') WHERE id=? AND status='open'").bind(taskMatch[1]).run();
-      if (!result.meta.changes) return json({error:"Open task not found."},404);
-      await audit(db,"task.completed","follow_up_task",taskMatch[1]);
-      return json({ok:true});
-    }
-
-    return json({error:"API route not found."},404);
-  } catch (error) {
-    console.error("AAROGYA API error",error);
-    return json({error:"The request could not be completed."},500);
-  }
+const canWrite=(p:Principal)=>["clinic_admin","clinician","receptionist"].includes(p.role),canManage=(p:Principal)=>["clinic_admin","clinician"].includes(p.role);
+async function audit(db:D1Database,p:Principal,action:string,type:string,rid?:string){await db.prepare("INSERT INTO audit_events (id,actor,action,resource_type,resource_id) VALUES (?,?,?,?,?)").bind(id("evt"),p.email,action,type,rid??null).run();}
+function flags(obs:Observation[]){const latest=new Map<string,Observation>();for(const o of [...obs].sort((a,b)=>b.observed_at.localeCompare(a.observed_at)))if(!latest.has(o.kind))latest.set(o.kind,o);const out:Array<{code:string;severity:"review"|"urgent";title:string;explanation:string}>=[];const s=latest.get("systolic_bp")?.value,d=latest.get("diastolic_bp")?.value,g=latest.get("fasting_glucose")?.value;if((s!==undefined&&s>=180)||(d!==undefined&&d>=120))out.push({code:"bp_very_high",severity:"urgent",title:"Very high blood-pressure reading",explanation:"A recorded systolic value ≥180 mmHg or diastolic value ≥120 mmHg needs prompt clinical assessment and repeat measurement. Assess symptoms and follow local emergency protocols."});else if((s!==undefined&&s>=140)||(d!==undefined&&d>=90))out.push({code:"bp_elevated",severity:"review",title:"Blood-pressure reading above review threshold",explanation:"The latest reading is at or above 140 systolic or 90 diastolic. Confirm technique and repeat as appropriate; one reading does not diagnose hypertension."});if(g!==undefined&&g>=126)out.push({code:"glucose_review",severity:"review",title:"Fasting glucose above review threshold",explanation:"The recorded fasting glucose is ≥126 mg/dL. Verify fasting status, laboratory source and context; confirmatory assessment is a clinician's responsibility."});return out;}
+function parseImage(v:string){return /^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/.test(v);}
+async function api(req:Request,env:Env,p:Principal){
+ const u=new URL(req.url),path=u.pathname.replace(/\/$/,"")||"/",db=env.DB;
+ if(req.method==="GET"&&path==="/api/me")return json({email:p.email,role:p.role,clinicId:p.clinicId,demo:p.demo});
+ if(req.method==="GET"&&path==="/api/health")return json({ok:true,service:"aarogya-pulse-api",date:today()});
+ if(req.method==="GET"&&path==="/api/summary"){
+  const [pc,tc,oc,rows]=await Promise.all([db.prepare("SELECT COUNT(*) count FROM patients WHERE clinic_id=?").bind(p.clinicId).first<{count:number}>(),db.prepare("SELECT COUNT(*) count FROM follow_up_tasks t JOIN patients p ON p.id=t.patient_id WHERE p.clinic_id=? AND t.status='open'").bind(p.clinicId).first<{count:number}>(),db.prepare("SELECT COUNT(*) count FROM follow_up_tasks t JOIN patients p ON p.id=t.patient_id WHERE p.clinic_id=? AND t.status='open' AND t.due_date<?").bind(p.clinicId,today()).first<{count:number}>(),db.prepare("SELECT p.id,o.kind,o.value,o.unit,o.observed_at FROM patients p JOIN observations o ON o.patient_id=p.id WHERE p.clinic_id=? AND o.observed_at=(SELECT MAX(x.observed_at) FROM observations x WHERE x.patient_id=p.id AND x.kind=o.kind)").bind(p.clinicId).all()]);
+  const grouped=new Map<string,Observation[]>();for(const r of rows.results as any[]){const a=grouped.get(r.id)??[];a.push({id:"",patient_id:r.id,kind:r.kind,value:r.value,unit:r.unit,observed_at:r.observed_at,source:"",verified:1});grouped.set(r.id,a);}let count=0;for(const a of grouped.values())if(flags(a).length)count++;return json({patients:pc?.count??0,openTasks:tc?.count??0,overdue:oc?.count??0,reviewCount:count});
+ }
+ if(req.method==="GET"&&path==="/api/patients"){
+  const q=(u.searchParams.get("q")??"").trim(),rows=q?await db.prepare("SELECT * FROM patients WHERE clinic_id=? AND (full_name LIKE ? OR patient_code LIKE ? OR phone LIKE ?) ORDER BY full_name LIMIT 100").bind(p.clinicId,"%"+q+"%","%"+q+"%","%"+q+"%").all<Patient>():await db.prepare("SELECT * FROM patients WHERE clinic_id=? ORDER BY full_name LIMIT 100").bind(p.clinicId).all<Patient>();const result=[];for(const pt of rows.results){const [o,t]=await Promise.all([db.prepare("SELECT * FROM observations WHERE patient_id=? ORDER BY observed_at DESC").bind(pt.id).all<Observation>(),db.prepare("SELECT * FROM follow_up_tasks WHERE patient_id=? AND status='open' ORDER BY due_date").bind(pt.id).all<Task>()]);result.push({...pt,flags:flags(o.results),openTasks:t.results.length,latestObservation:o.results[0]??null});}return json(result);
+ }
+ if(req.method==="POST"&&path==="/api/patients"){
+  if(!canWrite(p))return json({error:"Your role cannot register patients."},403);const b=await req.json() as Partial<Patient>,name=b.full_name?.trim(),age=b.age,sex=b.sex;if(!name||typeof age!=="number"||!Number.isInteger(age)||age<0||age>120||!["Female","Male","Other","Prefer not to say"].includes(sex??""))return json({error:"Valid name, age and sex are required."},400);const pid=id("pat"),code="AP-"+crypto.randomUUID().slice(0,8).toUpperCase();await db.prepare("INSERT INTO patients (id,patient_code,full_name,age,sex,phone,preferred_language,village_or_area,clinic_id) VALUES (?,?,?,?,?,?,?,?,?)").bind(pid,code,name,age,sex,b.phone??null,b.preferred_language??"English",b.village_or_area??null,p.clinicId).run();await audit(db,p,"patient.created","patient",pid);return json({id:pid,patient_code:code},201);
+ }
+ const pm=path.match(/^\/api\/patients\/([^/]+)$/);if(req.method==="GET"&&pm){const pt=await db.prepare("SELECT * FROM patients WHERE id=? AND clinic_id=?").bind(pm[1],p.clinicId).first<Patient>();if(!pt)return json({error:"Patient not found."},404);const [o,t]=await Promise.all([db.prepare("SELECT * FROM observations WHERE patient_id=? ORDER BY observed_at DESC").bind(pt.id).all<Observation>(),db.prepare("SELECT * FROM follow_up_tasks WHERE patient_id=? ORDER BY due_date").bind(pt.id).all<Task>()]);return json({...pt,observations:o.results,tasks:t.results,flags:flags(o.results)});}
+ const om=path.match(/^\/api\/patients\/([^/]+)\/observations$/);if(req.method==="POST"&&om){if(!canManage(p))return json({error:"Only clinicians and clinic administrators can record observations."},403);const b=await req.json() as Partial<Observation>,kind=b.kind,value=b.value,unit=b.unit,date=b.observed_at;if(!kind||!["systolic_bp","diastolic_bp","fasting_glucose","hba1c","bmi"].includes(kind)||typeof value!=="number"||!Number.isFinite(value)||!unit||!date)return json({error:"Valid observation kind, numeric value, unit and date are required."},400);const exists=await db.prepare("SELECT id FROM patients WHERE id=? AND clinic_id=?").bind(om[1],p.clinicId).first();if(!exists)return json({error:"Patient not found."},404);const oid=id("obs");await db.prepare("INSERT INTO observations (id,patient_id,kind,value,unit,observed_at,source,verified) VALUES (?,?,?,?,?,?,?,0)").bind(oid,om[1],kind,value,unit,date,b.source??"manual").run();await audit(db,p,"observation.created","observation",oid);return json({id:oid,verified:false},201);}
+ if(req.method==="GET"&&path==="/api/tasks"){const r=await db.prepare("SELECT t.*,p.full_name,p.patient_code FROM follow_up_tasks t JOIN patients p ON p.id=t.patient_id WHERE p.clinic_id=? ORDER BY CASE t.priority WHEN 'urgent' THEN 0 WHEN 'review' THEN 1 ELSE 2 END,t.due_date").bind(p.clinicId).all();return json(r.results);}
+ if(req.method==="POST"&&path==="/api/tasks"){if(!canWrite(p))return json({error:"Your role cannot create tasks."},403);const b=await req.json() as Partial<Task>,pid=b.patient_id,title=b.title?.trim(),due=b.due_date;if(!pid||!title||!due)return json({error:"Patient, task title and due date are required."},400);const exists=await db.prepare("SELECT id FROM patients WHERE id=? AND clinic_id=?").bind(pid,p.clinicId).first();if(!exists)return json({error:"Patient not found."},404);const tid=id("task");await db.prepare("INSERT INTO follow_up_tasks (id,patient_id,title,due_date,priority,notes) VALUES (?,?,?,?,?,?)").bind(tid,pid,title,due,b.priority??"routine",b.notes??null).run();await audit(db,p,"task.created","follow_up_task",tid);return json({id:tid,status:"open"},201);}
+ const tm=path.match(/^\/api\/tasks\/([^/]+)\/complete$/);if(req.method==="POST"&&tm){if(!canWrite(p))return json({error:"Your role cannot update tasks."},403);const r=await db.prepare("UPDATE follow_up_tasks SET status='completed',completed_at=datetime('now') WHERE id=? AND patient_id IN (SELECT id FROM patients WHERE clinic_id=?) AND status='open'").bind(tm[1],p.clinicId).run();if(!r.meta.changes)return json({error:"Open task not found."},404);await audit(db,p,"task.completed","follow_up_task",tm[1]);return json({ok:true});}
+ if(req.method==="POST"&&path==="/api/ai/ocr"){if(!canManage(p))return json({error:"Only clinicians can process documents."},403);const b=await req.json() as {image?:string;consent?:boolean};if(b.consent!==true)return json({error:"Confirm permission to process this document."},400);if(!b.image||b.image.length>6_000_000||!parseImage(b.image))return json({error:"Only PNG, JPEG or WebP images under 4 MB are supported."},400);const r=await env.AI.run("@cf/moondream/moondream3.1-9B-A2B",{task:"query",image:b.image,question:"Transcribe visible text exactly. Preserve medicine names, strengths, dosage, route, frequency, duration, dates, laboratory test names, values, units and reference ranges. Do not infer illegible text; mark it [unclear]. Do not recommend treatment."}) as any;const text=String(r?.answer??r?.response??r?.description??"").slice(0,20000);await audit(db,p,"document.ocr.processed","document");return json({text,reviewRequired:true,stored:false,model:"moondream3.1-9B-A2B"});}
+ if(req.method==="POST"&&path==="/api/ai/ask"){const b=await req.json() as {question?:string;language?:string},question=b.question?.trim();if(!question||question.length>3000)return json({error:"Enter a question up to 3,000 characters."},400);const language=["English","Hindi","Kannada"].includes(b.language??"")?b.language!:"English";const system="You are AAROGYA PULSE, a health-information assistant for people in India. Give general plain-language education only. Never diagnose, prescribe, change medication, or calculate personal doses. For red-flag symptoms, advise urgent local medical care. State uncertainty. Do not invent sources, statistics, or guidelines. If asked about an individual's case, explain that chat cannot safely assess it and recommend a qualified clinician. Reply in "+language+".";const r=await env.AI.run("@cf/zai-org/glm-4.7-flash",{messages:[{role:"system",content:system},{role:"user",content:question}],max_tokens:700,temperature:0.2}) as any;const answer=String(r?.response??r?.choices?.[0]?.message?.content??"").slice(0,6000);await audit(db,p,"ai.health_information.requested","ai_session");return json({answer,language,disclaimer:"General information only; not a diagnosis or treatment recommendation.",model:"glm-4.7-flash"});}
+ if(req.method==="GET"&&path==="/api/abdm/status")return json({mode:env.ABDM_MODE??"sandbox",configured:Boolean(env.ABDM_BASE_URL&&env.ABDM_CLIENT_ID&&env.ABDM_FACILITY_ID),baseUrlConfigured:Boolean(env.ABDM_BASE_URL),clientIdConfigured:Boolean(env.ABDM_CLIENT_ID),facilityIdConfigured:Boolean(env.ABDM_FACILITY_ID),abhaLinking:"not_connected",consentManager:"not_connected",productionCertification:"not_obtained",message:"Sandbox onboarding, credentials, current API contracts and certification are required before live ABDM exchange."});
+ const fm=path.match(/^\/api\/abdm\/fhir\/patient\/([^/]+)$/);if(req.method==="GET"&&fm){const pt=await db.prepare("SELECT * FROM patients WHERE id=? AND clinic_id=?").bind(fm[1],p.clinicId).first<Patient>();if(!pt)return json({error:"Patient not found."},404);const o=await db.prepare("SELECT * FROM observations WHERE patient_id=? ORDER BY observed_at DESC LIMIT 100").bind(pt.id).all<Observation>();const entry:any[]=[{resource:{resourceType:"Patient",id:pt.id,identifier:[{system:"https://aarogya-pulse.local/patient-code",value:pt.patient_code}],name:[{text:pt.full_name}],gender:pt.sex==="Male"?"male":pt.sex==="Female"?"female":"unknown"}}];for(const x of o.results)entry.push({resource:{resourceType:"Observation",id:x.id,status:"preliminary",category:[{coding:[{system:"http://terminology.hl7.org/CodeSystem/observation-category",code:"vital-signs"}]}],code:{text:x.kind},subject:{reference:"Patient/"+pt.id},effectiveDateTime:x.observed_at,valueQuantity:{value:x.value,unit:x.unit}}});await audit(db,p,"abdm.fhir.previewed","patient",pt.id);return json({resourceType:"Bundle",type:"collection",timestamp:new Date().toISOString(),entry,meta:{tag:[{system:"https://aarogya-pulse.local/tags",code:"demo-preview-not-abdm-certified"}]}});}
+ return json({error:"API route not found."},404);
 }
-
-export default {
-  async fetch(request: Request, env: Env): Promise<Response> {
-    const url = new URL(request.url);
-    if (url.pathname.startsWith("/api/")) return api(request,env);
-    return env.ASSETS.fetch(request);
-  }
-};
+export default {async fetch(req:Request,env:Env){const u=new URL(req.url);if(!u.pathname.startsWith("/api/"))return env.ASSETS.fetch(req);if(req.method==="GET"&&u.pathname==="/api/health")return json({ok:true,service:"aarogya-pulse-api"});try{const p=await auth(req,env,env.DB);if(!p)return json({error:"Authentication required. Sign in through Cloudflare Access."},401);return await api(req,env,p);}catch(e){console.error("AAROGYA API error",e);return json({error:"The request could not be completed."},500);}}};
