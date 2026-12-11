@@ -76,7 +76,8 @@ export default function App() {
       setModal(null);setNotice("Follow-up task created.");await refresh();
     } catch(e) {setError(e instanceof Error?e.message:"Could not create task");}
   };
-  const previewFhir = async () => { if(!selected)return; try { const data=await api<any>("/api/abdm/fhir/patient/"+selected.id); setFhirPreview(JSON.stringify(data,null,2)); } catch(e) { setError(e instanceof Error?e.message:"FHIR preview failed"); } };\n  const completeTask = async (id:string) => {
+  const previewFhir = async () => { if(!selected)return; try { const data=await api<any>("/api/abdm/fhir/patient/"+selected.id); setFhirPreview(JSON.stringify(data,null,2)); } catch(e) { setError(e instanceof Error?e.message:"FHIR preview failed"); } };
+  const completeTask = async (id:string) => {
     try {await api("/api/tasks/"+id+"/complete",{method:"POST"});setNotice("Follow-up marked complete.");await refresh();if(selected)await openPatient(selected);}
     catch(e){setError(e instanceof Error?e.message:"Could not update task");}
   };
