@@ -53,6 +53,20 @@ export default function App() {
       setNotice("Patient registered successfully.");await refresh();
     } catch(e) {setError(e instanceof Error?e.message:"Could not register patient");}
   };
+  const addObservation = async (e:FormEvent) => {
+    e.preventDefault();
+    if (!selected) return;
+    const units: Record<string,string> = {systolic_bp:"mmHg",diastolic_bp:"mmHg",fasting_glucose:"mg/dL",hba1c:"%",bmi:"kg/m²"};
+    try {
+      await api("/api/patients/"+selected.id+"/observations",{method:"POST",body:JSON.stringify({...obsForm,value:Number(obsForm.value),unit:units[obsForm.kind],source:"manual"})});
+      setObsForm(v=>({...v,value:""}));
+      setNotice("Observation saved for clinician verification.");
+      await refresh();
+      await openPatient(selected);
+    } catch(e) {
+      setError(e instanceof Error?e.message:"Could not save observation");
+    }
+  };
   const createTask = async (e:FormEvent) => {
     e.preventDefault();
     try {
