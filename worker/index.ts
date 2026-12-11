@@ -91,11 +91,14 @@ async function api(request: Request, env: Env): Promise<Response> {
 
     if (request.method === "POST" && path === "/api/patients") {
       const body = await request.json() as Partial<Patient>;
-      if (!body.full_name?.trim() || !Number.isInteger(body.age) || (body.age ?? -1) < 0 || (body.age ?? 121) > 120 || !body.sex) return json({error:"Valid name, age and sex are required."},400);
+      const name = body.full_name?.trim();
+      const age = body.age;
+      const sex = body.sex;
+      if (!name || typeof age !== "number" || !Number.isInteger(age) || age < 0 || age > 120 || !sex) return json({error:"Valid name, age and sex are required."},400);
       const patientId = id("pat");
       const code = "AP-" + crypto.randomUUID().slice(0,8).toUpperCase();
       await db.prepare("INSERT INTO patients (id,patient_code,full_name,age,sex,phone,preferred_language,village_or_area) VALUES (?,?,?,?,?,?,?,?)")
-        .bind(patientId,code,body.full_name.trim(),body.age,body.sex,body.phone ?? null,body.preferred_language ?? "English",body.village_or_area ?? null).run();
+        .bind(patientId,code,name,age,sex,body.phone ?? null,body.preferred_language ?? "English",body.village_or_area ?? null).run();
       await audit(db,"patient.created","patient",patientId);
       return json({id:patientId,patient_code:code},201);
     }
@@ -117,12 +120,16 @@ async function api(request: Request, env: Env): Promise<Response> {
       const patientId = observationsMatch[1];
       const body = await request.json() as Partial<Observation>;
       const allowed = ["systolic_bp","diastolic_bp","fasting_glucose","hba1c","bmi"];
-      if (!allowed.includes(body.kind ?? "") || typeof body.value !== "number" || !Number.isFinite(body.value) || !body.unit || !body.observed_at) return json({error:"Valid observation kind, numeric value, unit and date are required."},400);
+      const kind = body.kind;
+      const value = body.value;
+      const unit = body.unit;
+      const observedAt = body.observed_at;
+      if (!kind || !allowed.includes(kind) || typeof value !== "number" || !Number.isFinite(value) || !unit || !observedAt) return json({error:"Valid observation kind, numeric value, unit and date are required."},400);
       const exists = await db.prepare("SELECT id FROM patients WHERE id=?").bind(patientId).first();
       if (!exists) return json({error:"Patient not found."},404);
       const observationId = id("obs");
       await db.prepare("INSERT INTO observations (id,patient_id,kind,value,unit,observed_at,source,verified) VALUES (?,?,?,?,?,?,?,0)")
-        .bind(observationId,patientId,body.kind,body.value,body.unit,body.observed_at,body.source ?? "manual").run();
+        .bind(observationId,patientId,kind,value,unit,observedAt,body.source ?? "manual").run();
       await audit(db,"observation.created","observation",observationId);
       return json({id:observationId,verified:false},201);
     }
@@ -134,10 +141,13 @@ async function api(request: Request, env: Env): Promise<Response> {
 
     if (request.method === "POST" && path === "/api/tasks") {
       const body = await request.json() as Partial<Task>;
-      if (!body.patient_id || !body.title?.trim() || !body.due_date) return json({error:"Patient, task title and due date are required."},400);
+      const patientId = body.patient_id;
+      const title = body.title?.trim();
+      const dueDate = body.due_date;
+      if (!patientId || !title || !dueDate) return json({error:"Patient, task title and due date are required."},400);
       const taskId = id("task");
       await db.prepare("INSERT INTO follow_up_tasks (id,patient_id,title,due_date,priority,notes) VALUES (?,?,?,?,?,?)")
-        .bind(taskId,body.patient_id,body.title.trim(),body.due_date,body.priority ?? "routine",body.notes ?? null).run();
+        .bind(taskId,patientId,title,dueDate,body.priority ?? "routine",body.notes ?? null).run();
       await audit(db,"task.created","follow_up_task",taskId);
       return json({id:taskId,status:"open"},201);
     }
