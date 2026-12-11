@@ -24,7 +24,7 @@ npm run build
 ```bash
 npx wrangler d1 create aarogya-pulse-db
 ``
-Copy the returned database ID into `wrangler.jsonc`, replacing `REPLACE_WITH_D1_DATABASE_ID`. Do not commit API tokens or other secrets.
+The D1 database ID is already configured in `wrangler.jsonc` for this deployment. Confirm it matches the database shown in your Cloudflare dashboard. Do not commit API tokens or other secrets.
 
 Apply schema and synthetic seed data:
 ```bash
