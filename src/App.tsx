@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
-import { Activity, AlertCircle, ArrowDownRight, ArrowUpRight, Bell, CalendarDays, Check, ChevronRight, ClipboardList, FileText, HeartPulse, Languages, Plus, Search, ShieldCheck, Users, X } from "lucide-react";
+import { useCallback, useEffect, useMemo, useState, type FormEvent, type ReactNode } from "react";
+import { Activity, AlertCircle, ArrowUpRight, Bell, CalendarDays, Check, ChevronRight, ClipboardList, HeartPulse, Languages, Plus, Search, ShieldCheck, Users, X } from "lucide-react";
 
 type Flag = {code:string;severity:"review"|"urgent";title:string;explanation:string};
 type Patient = {id:string;patient_code:string;full_name:string;age:number;sex:string;phone:string|null;preferred_language:string;village_or_area:string|null;flags:Flag[];openTasks:number;latestObservation?:{kind:string;value:number;unit:string;observed_at:string}|null};
@@ -44,7 +44,7 @@ export default function App() {
     setSelected(p); setDetail(null);
     try { setDetail(await api<any>("/api/patients/"+p.id)); } catch(e) { setError(e instanceof Error?e.message:"Unable to load patient"); }
   };
-  const createPatient = async (e:React.FormEvent) => {
+  const createPatient = async (e:FormEvent) => {
     e.preventDefault();
     try {
       await api("/api/patients",{method:"POST",body:JSON.stringify({...form,age:Number(form.age)})});
@@ -52,7 +52,7 @@ export default function App() {
       setNotice("Patient registered successfully.");await refresh();
     } catch(e) {setError(e instanceof Error?e.message:"Could not register patient");}
   };
-  const createTask = async (e:React.FormEvent) => {
+  const createTask = async (e:FormEvent) => {
     e.preventDefault();
     try {
       await api("/api/tasks",{method:"POST",body:JSON.stringify(taskForm)});
@@ -103,6 +103,6 @@ export default function App() {
   </div>;
 }
 
-function Stat({icon,label,value,note,tone}:{icon:React.ReactNode;label:string;value:number;note:string;tone:string}) {
+function Stat({icon,label,value,note,tone}:{icon:ReactNode;label:string;value:number;note:string;tone:string}) {
   return <div className="stat-card"><div className={"stat-icon "+tone}>{icon}</div><div className="stat-label">{label}</div><div className="stat-value">{value}</div><div className="stat-note">{note}</div></div>;
 }
