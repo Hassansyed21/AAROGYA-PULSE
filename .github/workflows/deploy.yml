@@ -64,7 +64,8 @@ jobs:
           echo
           echo "AI check (Kannada question):"
           curl -sS -X POST "$url/api/ai/ask" -H 'content-type: application/json' \
-            --data '{"question":"ಮಧುಮೇಹ ಇರುವವರು ಯಾವ ಆಹಾರ ತಿನ್ನಬೇಕು?","language":"Kannada"}' | head -c 600 || echo "::warning::AI answer check failed"
+            --data '{"question":"ಮಧುಮೇಹ ಇರುವವರು ಯಾವ ಆಹಾರ ತಿನ್ನಬೇಕು?","language":"Kannada"}' > /tmp/ai.json || echo "::warning::AI answer check failed"
+          head -c 400 /tmp/ai.json; echo; grep -o '"ms":[0-9]*' /tmp/ai.json || true; grep -o '"model":"[^"]*"' /tmp/ai.json || true
           echo
           curl -fsS -o /dev/null "$url/"
           echo "### Live demo: $url" >> "$GITHUB_STEP_SUMMARY"
