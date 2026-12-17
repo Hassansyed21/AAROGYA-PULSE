@@ -21,5 +21,11 @@
   ],
   "ai": {
     "binding": "AI"
+  },
+  // Hackathon judging: opens the synthetic demo clinic to visitors without a login,
+  // with daily caps on writes and AI calls. Set to "false" (or remove) after judging,
+  // and before any real patient data is used.
+  "vars": {
+    "PUBLIC_DEMO": "true"
   }
 }

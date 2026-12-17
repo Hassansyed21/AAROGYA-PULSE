@@ -94,6 +94,14 @@ It does **not** yet connect to live ABHA, HIE-CM, HIP or HIU APIs. A real integr
 
 FHIR preview is not an ABDM transaction, consent artefact, ABHA link or certification.
 
+## 8b. Public judge demo (`PUBLIC_DEMO`)
+`wrangler.jsonc` sets `PUBLIC_DEMO=true` for hackathon judging. Without Cloudflare Access configured, visitors get a clinician role in the fictional `demo-clinic` only. The Worker caps the demo per day (100 new patients, 300 readings, 300 task actions, 300 AI questions, 150 document reads) using the audit log, and the UI shows a "fictional data only" banner. If Access is configured and a valid Access token is present, Access identities are used instead.
+
+Set `PUBLIC_DEMO` to `"false"` after judging. Never use the public demo with real patient data.
+
+## GitHub Actions secrets
+The deploy workflow needs `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`. The token needs Workers Scripts Edit, D1 Edit and Workers AI Read on that account. Run the workflow manually with "preflight only" to check the token without deploying.
+
 ## 9. Production go-live checklist
 - [ ] Cloudflare Access enabled and Worker JWT verification tested.
 - [ ] Every clinician/receptionist/viewer mapped to an explicit clinic membership.
