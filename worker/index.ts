@@ -35,7 +35,7 @@ async function auth(req:Request,env:Env,db:D1Database):Promise<Principal|null>{
  if(env.DEMO_MODE==="true")return{email:"demo@aarogyapulse.local",role:"clinic_admin",clinicId:"demo-clinic",demo:true};
  if(!env.ACCESS_TEAM_DOMAIN||!env.ACCESS_AUD)return publicDemo(env);
  const token=req.headers.get("Cf-Access-Jwt-Assertion");if(!token)return publicDemo(env);
- try{const c=await verifyAccessJwt(token,env.ACCESS_TEAM_DOMAIN,env.ACCESS_AUD),email=c.email!.toLowerCase();const m=await db.prepare("SELECT role,clinic_id FROM clinic_memberships WHERE lower(email)=? AND active=1 LIMIT 1").bind(email).first<{role:Principal["role"];clinic_id:string}>();return m?{email,role:m.role,clinicId:m.clinic_id,demo:false}:null;}catch(e){console.warn("Access rejected",e);return null;}
+ try{const c=await verifyAccessJwt(token,env.ACCESS_TEAM_DOMAIN,env.ACCESS_AUD),email=c.email!.toLowerCase();const m=await db.prepare("SELECT role,clinic_id FROM clinic_memberships WHERE lower(email)=? AND active=1 LIMIT 1").bind(email).first<{role:Principal["role"];clinic_id:string}>();return m?{email,role:m.role,clinicId:m.clinic_id,demo:false}:publicDemo(env);}catch(e){console.warn("Access rejected",e);return publicDemo(env);}
 }
 const canWrite=(p:Principal)=>["clinic_admin","clinician","receptionist"].includes(p.role),canManage=(p:Principal)=>["clinic_admin","clinician"].includes(p.role);
 async function audit(db:D1Database,p:Principal,action:string,type:string,rid?:string){await db.prepare("INSERT INTO audit_events (id,actor,action,resource_type,resource_id) VALUES (?,?,?,?,?)").bind(id("evt"),p.email,action,type,rid??null).run();}

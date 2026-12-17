@@ -60,6 +60,7 @@ jobs:
           url="${{ steps.deploy.outputs.url }}"
           echo "Live URL: $url"
           curl -fsS "$url/api/health"
+          curl -sS -i "$url/api/summary" | head -20
           curl -fsS "$url/api/summary"
           curl -fsS -o /dev/null "$url/"
           echo "### Live demo: $url" >> "$GITHUB_STEP_SUMMARY"
