@@ -60,7 +60,11 @@ jobs:
           url="${{ steps.deploy.outputs.url }}"
           echo "Live URL: $url"
           curl -fsS "$url/api/health"
-          curl -sS -i "$url/api/summary" | head -20
           curl -fsS "$url/api/summary"
+          echo
+          echo "AI check (Kannada question):"
+          curl -sS -X POST "$url/api/ai/ask" -H 'content-type: application/json' \
+            --data '{"question":"ಮಧುಮೇಹ ಇರುವವರು ಯಾವ ಆಹಾರ ತಿನ್ನಬೇಕು?","language":"Kannada"}' | head -c 600 || echo "::warning::AI answer check failed"
+          echo
           curl -fsS -o /dev/null "$url/"
           echo "### Live demo: $url" >> "$GITHUB_STEP_SUMMARY"

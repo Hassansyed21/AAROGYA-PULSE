@@ -2,7 +2,7 @@
 
 **From screening to action.** A follow-up command centre for small clinics in India, built for people living with high blood pressure and diabetes.
 
-> Live demo: _link added after deploy_ · All patients in the demo are fictional.
+> Live demo: **https://aarogya-pulse.hsyed6712.workers.dev** · All patients in the demo are fictional.
 
 ## The problem
 India screens millions of adults for blood pressure and sugar, but a screening only helps if someone follows up. In a small clinic, readings sit on paper, repeat visits get missed, and patients who speak Kannada or Hindi struggle to find trustworthy health information in their own language.
