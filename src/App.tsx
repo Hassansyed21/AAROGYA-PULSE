@@ -12,6 +12,7 @@ const api = async <T,>(path:string, init?:RequestInit):Promise<T> => {
   return res.json() as Promise<T>;
 };
 const fmtDate = (value:string) => new Date(value+"T00:00:00").toLocaleDateString("en-IN",{day:"numeric",month:"short",year:"numeric"});
+const greeting = () => { const h = new Date().getHours(); return h < 12 ? "Good morning" : h < 17 ? "Good afternoon" : "Good evening"; };
 const initials = (name:string) => name.split(" ").map(x=>x[0]).slice(0,2).join("").toUpperCase();
 
 export default function App() {
@@ -29,6 +30,8 @@ export default function App() {
   const [taskForm,setTaskForm] = useState({patient_id:"",title:"Clinical follow-up",due_date:new Date(Date.now()+7*86400000).toISOString().slice(0,10),priority:"routine",notes:""});
   const [obsForm,setObsForm] = useState({kind:"systolic_bp",value:"",observed_at:new Date().toISOString().slice(0,10)});
   const [fhirPreview,setFhirPreview] = useState("");
+  const [demo,setDemo] = useState(false);
+  useEffect(()=>{void api<{demo:boolean}>("/api/me").then(m=>setDemo(Boolean(m.demo))).catch(()=>setDemo(false));},[]);
 
   const refresh = useCallback(async () => {
     setLoading(true); setError("");
@@ -94,7 +97,8 @@ export default function App() {
     <main className="main-content">
       <header className="topbar"><div className="breadcrumb">Workspace <ChevronRight size={14}/> <b>Command centre</b></div><div className="top-actions"><span className="date-label"><CalendarDays size={15}/> {new Date().toLocaleDateString("en-IN",{weekday:"short",day:"numeric",month:"short"})}</span><button className="icon-button" aria-label="Notifications"><Bell size={18}/></button><div className="avatar small">DR</div></div></header>
       <div className="page-wrap">
-        <section className="welcome-row"><div><div className="eyebrow">PREVENTIVE CARE / OVERVIEW</div><h1>Good morning, Doctor<span>.</span></h1><p>Here’s what needs your attention across the clinic today.</p></div><button className="primary-button" onClick={()=>setModal("patient")}><Plus size={17}/> Register patient</button></section>
+        <section className="welcome-row"><div><div className="eyebrow">PREVENTIVE CARE / OVERVIEW</div><h1>{greeting()}, Doctor<span>.</span></h1><p>Here’s what needs your attention across the clinic today.</p></div><button className="primary-button" onClick={()=>setModal("patient")}><Plus size={17}/> Register patient</button></section>
+        {demo&&<div className="demo-banner" role="note"><ShieldCheck size={17}/><span><b>Public demo.</b> All patients here are fictional. Please don’t enter real names, phone numbers or health records.</span></div>}
         {error&&<div className="error-banner"><AlertCircle size={17}/>{error}<button onClick={()=>setError("")}><X size={16}/></button></div>}
         {notice&&<div className="notice-banner"><Check size={17}/>{notice}</div>}
         <section className="stats-grid">
